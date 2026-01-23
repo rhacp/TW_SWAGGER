@@ -1,0 +1,394 @@
+openapi: 3.0.3
+info:
+  title: Route Manager API
+  version: 1.0.0
+  description: REST API for managing user routes with JWT auth and Google Directions integration.
+servers:
+  - url: http://localhost:8080
+    description: Local dev
+
+tags:
+  - name: Health
+  - name: Auth
+  - name: Routes
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        details:
+          nullable: true
+          description: Optional validation or provider details
+      required:
+        - message
+
+    HealthResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+      required:
+        - ok
+
+    AuthRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          example: test.user@example.com
+        password:
+          type: string
+          example: test1234
+      required:
+        - email
+        - password
+
+    AuthUser:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 3d7a0b2e-6ce1-4b7a-9c76-1a9a9d2b2f3a
+        email:
+          type: string
+          format: email
+      required:
+        - id
+        - email
+
+    AuthResponse:
+      type: object
+      properties:
+        token:
+          type: string
+          description: JWT token
+        user:
+          $ref: "#/components/schemas/AuthUser"
+      required:
+        - token
+        - user
+
+    RouteCreateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          example: "Bucharest → Brasov (demo)"
+        origin:
+          type: string
+          example: "Bucharest, Romania"
+        destination:
+          type: string
+          example: "Brasov, Romania"
+        waypoints:
+          type: array
+          items:
+            type: string
+          example: ["Sinaia, Romania"]
+      required:
+        - name
+        - origin
+        - destination
+
+    RouteUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          example: "UPDATED: Bucharest → Brasov"
+        origin:
+          type: string
+          example: "Bucharest, Romania"
+        destination:
+          type: string
+          example: "Constanta, Romania"
+        waypoints:
+          type: array
+          items:
+            type: string
+          example: ["Slobozia, Romania"]
+
+    RouteStep:
+      type: object
+      properties:
+        instructionHtml:
+          type: string
+          description: HTML instruction from Google (html_instructions)
+          example: "Head <b>north</b> on ..."
+        distanceText:
+          type: string
+          example: "1.2 km"
+        durationText:
+          type: string
+          example: "4 mins"
+
+    OverviewPolyline:
+      type: object
+      properties:
+        points:
+          type: string
+          nullable: true
+          description: Encoded polyline string
+          example: "a~l~Fjk~uOwHJy@P"
+
+    RouteResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+        name:
+          type: string
+        origin:
+          type: string
+        destination:
+          type: string
+        waypoints:
+          description: Stored as JSON in DB
+          type: array
+          items:
+            type: string
+        distanceM:
+          type: integer
+          nullable: true
+          description: Total distance in meters
+        durationS:
+          type: integer
+          nullable: true
+          description: Total duration in seconds
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/RouteStep"
+        overviewPoly:
+          $ref: "#/components/schemas/OverviewPolyline"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - userId
+        - name
+        - origin
+        - destination
+        - waypoints
+        - createdAt
+        - updatedAt
+
+    DeleteResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+      required:
+        - ok
+
+paths:
+  /api/health:
+    get:
+      tags: [Health]
+      summary: Health check
+      responses:
+        "200":
+          description: Backend is running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthRequest"
+      responses:
+        "201":
+          description: User created + JWT returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          description: Validation error or email already used
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Login user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthRequest"
+      responses:
+        "200":
+          description: JWT returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/routes:
+    get:
+      tags: [Routes]
+      summary: List routes for current user
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Array of routes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RouteResponse"
+        "401":
+          description: Missing/invalid token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [Routes]
+      summary: Create route (fetches directions and stores results)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RouteCreateRequest"
+      responses:
+        "201":
+          description: Route created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RouteResponse"
+        "400":
+          description: Validation error or Directions provider error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing/invalid token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/routes/{id}:
+    put:
+      tags: [Routes]
+      summary: Update route (recomputes directions if origin/destination/waypoints changed)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "3d7a0b2e-6ce1-4b7a-9c76-1a9a9d2b2f3a"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RouteUpdateRequest"
+      responses:
+        "200":
+          description: Route updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RouteResponse"
+        "401":
+          description: Missing/invalid token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Not your route
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Route not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    delete:
+      tags: [Routes]
+      summary: Delete route
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "3d7a0b2e-6ce1-4b7a-9c76-1a9a9d2b2f3a"
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteResponse"
+        "401":
+          description: Missing/invalid token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Not your route
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Route not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
